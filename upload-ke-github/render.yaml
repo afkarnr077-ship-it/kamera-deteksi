@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: kamera-deteksi
+    runtime: node
+    plan: free               # paket gratis: tanpa disk, data hilang saat server restart/deploy ulang
+    buildCommand: echo "tanpa build"
+    startCommand: node server.js
+    healthCheckPath: /api/statistik
+    envVars:
+      - key: ADMIN_TOKEN
+        generateValue: true  # Render membuat token acak; lihat di tab Environment

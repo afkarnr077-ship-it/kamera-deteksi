@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rekap Deteksi Usia &amp; Gender</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #0f1115; color: #e8eaf0; }
+  header { padding: 16px 20px; border-bottom: 1px solid #22262e; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  h1 { margin: 0; font-size: 20px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  .panel { background: #171a21; border: 1px solid #22262e; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 700px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stat { background: #14181f; border: 1px solid #22262e; border-radius: 10px; padding: 12px; }
+  .stat b { display: block; font-size: 24px; }
+  .stat span { font-size: 12px; color: #8a909c; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input { background: #0f1115; color: #e8eaf0; border: 1px solid #2a2f3a; border-radius: 8px; padding: 9px 10px; font-size: 14px; min-width: 240px; }
+  button { background: #2b5cff; color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font-size: 14px; cursor: pointer; }
+  button.secondary { background: #2a2f3a; }
+  button.danger { background: #b3262e; }
+  .muted { color: #8a909c; font-size: 13px; }
+  .table-wrap { max-height: 520px; overflow: auto; border: 1px solid #22262e; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #22262e; text-align: left; }
+  th { position: sticky; top: 0; background: #1d2129; color: #9aa1ad; font-weight: 600; }
+  .tag-m { color: #60a5fa; } .tag-f { color: #f472b6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Rekap Deteksi Usia &amp; Gender</h1>
+  <span class="muted" id="updated">Belum dimuat</span>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="stats">
+      <div class="stat"><b id="sTotal">0</b><span>Total catatan</span></div>
+      <div class="stat"><b id="sMale">0</b><span>Laki-laki</span></div>
+      <div class="stat"><b id="sFemale">0</b><span>Perempuan</span></div>
+      <div class="stat"><b id="sAvg">-</b><span>Rata-rata usia</span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="row">
+      <input type="password" id="token" placeholder="Token admin (ADMIN_TOKEN)">
+      <button id="btnLoad">Muat data</button>
+      <button id="btnCsv" class="secondary">Unduh CSV</button>
+      <button id="btnDelete" class="danger">Hapus semua</button>
+      <span class="muted" id="msg"></span>
+    </div>
+    <p class="muted">Token disimpan hanya di tab ini (sessionStorage) dan hilang saat tab ditutup.</p>
+  </section>
+
+  <section class="panel">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Waktu</th><th>Gender</th><th>Usia</th><th>Yakin</th><th>Perangkat</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+  const tokenInput = document.getElementById('token');
+  const msg = document.getElementById('msg');
+  let current = [];
+  tokenInput.value = sessionStorage.getItem('rekap_token') || '';
+
+  function setMsg(t) { msg.textContent = t; }
+
+  async function loadStats() {
+    const res = await fetch('/api/statistik');
+    const s = await res.json();
+    document.getElementById('sTotal').textContent = s.total;
+    document.getElementById('sMale').textContent = s.laki_laki;
+    document.getElementById('sFemale').textContent = s.perempuan;
+    document.getElementById('sAvg').textContent = s.total ? s.rata_rata_usia : '-';
+  }
+
+  async function loadData() {
+    const token = tokenInput.value.trim();
+    if (!token) return setMsg('Isi token admin dulu.');
+    sessionStorage.setItem('rekap_token', token);
+    setMsg('Memuat...');
+    try {
+      await loadStats();
+      const res = await fetch('/api/catatan?limit=500', { headers: { 'X-Admin-Token': token } });
+      if (res.status === 401) return setMsg('Token salah.');
+      const body = await res.json();
+      current = body.data;
+      renderTable();
+      document.getElementById('updated').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
+      setMsg(`Menampilkan ${current.length} dari ${body.total} catatan.`);
+    } catch (err) {
+      setMsg('Gagal memuat: ' + err.message);
+    }
+  }
+
+  function renderTable() {
+    const tbody = document.getElementById('tbody');
+    tbody.innerHTML = '';
+    current.forEach(r => {
+      const tr = document.createElement('tr');
+      const cells = [
+        new Date(r.waktu).toLocaleString('id-ID'),
+        r.gender,
+        r.usia + ' th',
+        r.yakin + '%',
+        r.perangkat || '-'
+      ];
+      cells.forEach((v, i) => {
+        const td = document.createElement('td');
+        td.textContent = v;
+        if (i === 1) td.className = r.gender === 'Laki-laki' ? 'tag-m' : 'tag-f';
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
+  function downloadCsv() {
+    if (!current.length) return setMsg('Belum ada data dimuat.');
+    const header = 'waktu,gender,usia,yakin,perangkat\n';
+    const body = current.map(r => `${r.waktu},${r.gender},${r.usia},${r.yakin},${r.perangkat || ''}`).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([header + body], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'rekap-deteksi.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  async function deleteAll() {
+    if (!confirm('Hapus SEMUA catatan di server? Tidak bisa dikembalikan.')) return;
+    const res = await fetch('/api/catatan', { method: 'DELETE', headers: { 'X-Admin-Token': tokenInput.value.trim() } });
+    if (res.status === 401) return setMsg('Token salah.');
+    await loadData();
+    setMsg('Semua catatan dihapus.');
+  }
+
+  document.getElementById('btnLoad').addEventListener('click', loadData);
+  document.getElementById('btnCsv').addEventListener('click', downloadCsv);
+  document.getElementById('btnDelete').addEventListener('click', deleteAll);
+  loadStats();
+  setInterval(() => { if (tokenInput.value.trim()) loadData(); }, 10000);
+</script>
+</body>
+</html>

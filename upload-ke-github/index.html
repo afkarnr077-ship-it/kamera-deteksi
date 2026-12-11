@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deteksi Usia &amp; Gender — Kamera</title>
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #0f1115; color: #e8eaf0;
+  }
+  header { padding: 16px 20px; border-bottom: 1px solid #22262e; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; color: #8a909c; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 20px; padding: 20px; max-width: 1200px; margin: 0 auto;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: #171a21; border: 1px solid #22262e; border-radius: 12px; padding: 16px; }
+  .stage {
+    position: relative; width: 100%; aspect-ratio: 4 / 3; background: #000;
+    border-radius: 10px; overflow: hidden;
+  }
+  video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  canvas { pointer-events: none; }
+  .status {
+    position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6);
+    padding: 6px 10px; border-radius: 8px; font-size: 13px; z-index: 2;
+  }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #444; margin-right: 6px; }
+  .live .live-dot { background: #ff3b3b; box-shadow: 0 0 8px #ff3b3b; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  button {
+    background: #2b5cff; color: #fff; border: 0; border-radius: 8px;
+    padding: 9px 14px; font-size: 14px; cursor: pointer;
+  }
+  button.secondary { background: #2a2f3a; }
+  button.danger { background: #b3262e; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  label.chk { font-size: 14px; color: #c9ced8; display: flex; align-items: center; gap: 6px; }
+  input[type="text"], input[type="url"] {
+    width: 100%; background: #0f1115; color: #e8eaf0; border: 1px solid #2a2f3a;
+    border-radius: 8px; padding: 9px 10px; font-size: 14px;
+  }
+  .notice {
+    font-size: 12px; color: #9aa1ad; background: #14181f; border: 1px solid #22262e;
+    border-radius: 8px; padding: 10px; margin: 12px 0 0; line-height: 1.5;
+  }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+  .stat { background: #14181f; border: 1px solid #22262e; border-radius: 10px; padding: 10px; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { font-size: 12px; color: #8a909c; }
+  h2 { font-size: 16px; margin: 16px 0 8px; }
+  .row { display: flex; gap: 8px; }
+  .table-wrap { max-height: 380px; overflow: auto; margin-top: 10px; border: 1px solid #22262e; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #22262e; text-align: left; }
+  th { position: sticky; top: 0; background: #1d2129; color: #9aa1ad; font-weight: 600; }
+  .muted { color: #8a909c; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Deteksi Usia &amp; Gender — Kamera</h1>
+  <p>Estimasi dijalankan di perangkat masing-masing. Tidak ada foto yang disimpan, hanya hasil angka.</p>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="stage" id="stage">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay"></canvas>
+      <div class="status" id="status"><span class="live-dot" id="dot"></span><span id="statusText">Menyiapkan...</span></div>
+    </div>
+
+    <div class="controls">
+      <button id="btnStart">Nyalakan kamera</button>
+      <button id="btnStop" class="secondary" disabled>Matikan kamera</button>
+      <button id="btnCapture" disabled>Catat sekarang</button>
+      <label class="chk"><input type="checkbox" id="autoSave"> Auto-catat tiap 3 detik</label>
+    </div>
+
+    <p class="notice">
+      Kamera hanya aktif saat halaman ini terbuka dan selalu ditandai titik merah.
+      Orang yang berada di depan kamera harus tahu dan setuju. Hasil usia dan gender
+      hanya perkiraan AI dan bisa meleset.
+    </p>
+  </section>
+
+  <section class="panel">
+    <div class="stats">
+      <div class="stat"><b id="sTotal">0</b><span>Total catatan</span></div>
+      <div class="stat"><b id="sMale">0</b><span>Laki-laki</span></div>
+      <div class="stat"><b id="sFemale">0</b><span>Perempuan</span></div>
+      <div class="stat"><b id="sAvg">-</b><span>Rata-rata usia</span></div>
+    </div>
+
+    <h2>Kirim ke server (opsional)</h2>
+    <div class="row">
+      <input type="url" id="endpoint" placeholder="kosong = server bawaan (/api/catat)">
+      <button id="btnSaveEndpoint" class="secondary">Simpan</button>
+    </div>
+    <p class="muted">Kosongkan untuk memakai server bawaan. Isi hanya jika backend ada di alamat lain.</p>
+
+    <div class="row" style="margin-top:12px">
+      <button id="btnCsv" class="secondary">Unduh CSV</button>
+      <button id="btnClear" class="danger">Hapus semua data</button>
+    </div>
+
+    <h2>Catatan terakhir</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Waktu</th><th>Gender</th><th>Usia</th><th>Yakin</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Model dimuat dari CDN face-api.js (tidak perlu download manual)
+  const MODEL_URL = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights';
+  const RECORDS_KEY = 'deteksi_usia_records';
+  const ENDPOINT_KEY = 'deteksi_usia_endpoint';
+  const MAX_RECORDS = 2000;
+
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('overlay');
+  const ctx = canvas.getContext('2d');
+  const statusText = document.getElementById('statusText');
+  const dot = document.getElementById('dot');
+  const btnStart = document.getElementById('btnStart');
+  const btnStop = document.getElementById('btnStop');
+  const btnCapture = document.getElementById('btnCapture');
+  const autoSave = document.getElementById('autoSave');
+  const endpointInput = document.getElementById('endpoint');
+
+  let stream = null;
+  let modelsReady = false;
+  let running = false;
+  let lastFaces = [];
+  let records = JSON.parse(localStorage.getItem(RECORDS_KEY) || '[]');
+  endpointInput.value = localStorage.getItem(ENDPOINT_KEY) || '';
+
+  function setStatus(text, live = false) {
+    statusText.textContent = text;
+    document.getElementById('status').classList.toggle('live', live);
+    dot.parentElement.classList.toggle('live', live);
+  }
+
+  async function loadModels() {
+    setStatus('Memuat model AI (sekali saja)...');
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+      faceapi.nets.ageGenderNet.loadFromUri(MODEL_URL)
+    ]);
+    modelsReady = true;
+  }
+
+  async function startCamera() {
+    if (stream) return;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+        audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+      btnStart.disabled = true;
+      btnStop.disabled = false;
+      btnCapture.disabled = false;
+      running = true;
+      detectLoop();
+    } catch (err) {
+      console.error(err);
+      if (err.name === 'NotAllowedError') {
+        setStatus('Izin kamera ditolak. Izinkan kamera di pengaturan browser.');
+      } else if (err.name === 'NotFoundError') {
+        setStatus('Kamera tidak ditemukan di perangkat ini.');
+      } else {
+        setStatus('Gagal membuka kamera: ' + err.message);
+      }
+    }
+  }
+
+  function stopCamera() {
+    running = false;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    video.srcObject = null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    lastFaces = [];
+    btnStart.disabled = false;
+    btnStop.disabled = true;
+    btnCapture.disabled = true;
+    setStatus('Kamera dimatikan.');
+  }
+
+  async function detectLoop() {
+    if (!running) return;
+    if (!modelsReady || video.readyState < 2) {
+      setTimeout(detectLoop, 200);
+      return;
+    }
+    const size = { width: video.videoWidth, height: video.videoHeight };
+    faceapi.matchDimensions(canvas, size);
+
+    try {
+      const results = await faceapi
+        .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
+        .withAgeAndGender();
+      lastFaces = faceapi.resizeResults(results, size);
+      drawFaces(lastFaces);
+      setStatus(lastFaces.length ? `Terdeteksi ${lastFaces.length} wajah` : 'Mencari wajah...', true);
+    } catch (err) {
+      console.error(err);
+    }
+    if (running) setTimeout(detectLoop, 120);
+  }
+
+  function drawFaces(faces) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.lineWidth = 3;
+    ctx.font = 'bold 16px system-ui, sans-serif';
+    faces.forEach(f => {
+      const { x, y, width, height } = f.detection.box;
+      const label = `${genderLabel(f.gender)} ~${Math.round(f.age)} th`;
+      const isMale = f.gender === 'male';
+      const color = isMale ? '#3b82f6' : '#ec4899';
+      ctx.strokeStyle = color;
+      ctx.strokeRect(x, y, width, height);
+      const textW = ctx.measureText(label).width + 12;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, Math.max(0, y - 26), textW, 24);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, x + 6, Math.max(16, y - 8));
+    });
+  }
+
+  function genderLabel(g) {
+    return g === 'male' ? 'Laki-laki' : 'Perempuan';
+  }
+
+  function capture() {
+    if (!lastFaces.length) return;
+    const now = new Date().toISOString();
+    const batch = [];
+    lastFaces.forEach(f => {
+      const rec = {
+        waktu: now,
+        gender: genderLabel(f.gender),
+        usia: Math.round(f.age),
+        yakin: Math.round(f.genderProbability * 100)
+      };
+      records.push(rec);
+      batch.push(rec);
+    });
+    sendBatch(batch);
+    if (records.length > MAX_RECORDS) records = records.slice(-MAX_RECORDS);
+    localStorage.setItem(RECORDS_KEY, JSON.stringify(records));
+    renderAll();
+  }
+
+  // Kirim satu batch per penangkapan ke backend (server.js).
+  // Kalau kolom endpoint kosong, pakai /api/catat di server yang sama.
+  async function sendBatch(batch) {
+    if (!batch.length) return;
+    const url = localStorage.getItem(ENDPOINT_KEY) || '/api/catat';
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: batch })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      setStatus(`Tersimpan ke server (${batch.length} data)`, lastFaces.length > 0);
+    } catch (err) {
+      console.warn('Gagal kirim ke server:', err);
+      setStatus('Gagal kirim ke server — data tetap tersimpan di perangkat ini.');
+    }
+  }
+
+  function renderAll() {
+    const total = records.length;
+    const male = records.filter(r => r.gender === 'Laki-laki').length;
+    const female = total - male;
+    const avg = total ? (records.reduce((s, r) => s + r.usia, 0) / total).toFixed(1) : '-';
+    document.getElementById('sTotal').textContent = total;
+    document.getElementById('sMale').textContent = male;
+    document.getElementById('sFemale').textContent = female;
+    document.getElementById('sAvg').textContent = avg;
+
+    const tbody = document.getElementById('tbody');
+    tbody.innerHTML = '';
+    records.slice(-50).reverse().forEach(r => {
+      const tr = document.createElement('tr');
+      const time = new Date(r.waktu).toLocaleString('id-ID');
+      [time, r.gender, r.usia + ' th', r.yakin + '%'].forEach(v => {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
+  function downloadCsv() {
+    const header = 'waktu,gender,usia,yakin\n';
+    const body = records.map(r => `${r.waktu},${r.gender},${r.usia},${r.yakin}`).join('\n');
+    const blob = new Blob([header + body], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'catatan-deteksi.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  btnStart.addEventListener('click', startCamera);
+  btnStop.addEventListener('click', stopCamera);
+  btnCapture.addEventListener('click', capture);
+  document.getElementById('btnCsv').addEventListener('click', downloadCsv);
+  document.getElementById('btnClear').addEventListener('click', () => {
+    if (confirm('Hapus semua catatan?')) {
+      records = [];
+      localStorage.removeItem(RECORDS_KEY);
+      renderAll();
+    }
+  });
+  document.getElementById('btnSaveEndpoint').addEventListener('click', () => {
+    localStorage.setItem(ENDPOINT_KEY, endpointInput.value.trim());
+    setStatus('Alamat endpoint disimpan.');
+  });
+
+  setInterval(() => { if (autoSave.checked && running) capture(); }, 3000);
+
+  // Otomatis: muat model lalu langsung minta izin kamera saat halaman dibuka
+  (async () => {
+    try {
+      await loadModels();
+      await startCamera();
+    } catch (err) {
+      console.error(err);
+      setStatus('Gagal memuat model AI. Cek koneksi internet.');
+    }
+  })();
+
+  renderAll();
+</script>
+</body>
+</html>

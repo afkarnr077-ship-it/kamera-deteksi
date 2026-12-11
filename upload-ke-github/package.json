@@ -1,0 +1,1 @@
+﻿{"name":"kamera-deteksi","private":true,"type":"commonjs","engines":{"node":">=18"},"scripts":{"start":"node server.js"}}
