@@ -143,6 +143,7 @@
   let stream = null;
   let modelsReady = false;
   let running = false;
+  let loopId = 0; // setiap start/stop menaikkan id, loop lama otomatis berhenti
   let lastFaces = [];
   let records = JSON.parse(localStorage.getItem(RECORDS_KEY) || '[]');
   endpointInput.value = localStorage.getItem(ENDPOINT_KEY) || '';
@@ -175,7 +176,7 @@
       btnStop.disabled = false;
       btnCapture.disabled = false;
       running = true;
-      detectLoop();
+      detectLoop(++loopId);
     } catch (err) {
       console.error(err);
       if (err.name === 'NotAllowedError') {
@@ -190,6 +191,7 @@
 
   function stopCamera() {
     running = false;
+    loopId++;
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null;
     video.srcObject = null;
@@ -201,10 +203,10 @@
     setStatus('Kamera dimatikan.');
   }
 
-  async function detectLoop() {
-    if (!running) return;
+  async function detectLoop(id) {
+    if (!running || id !== loopId) return;
     if (!modelsReady || video.readyState < 2) {
-      setTimeout(detectLoop, 200);
+      setTimeout(() => detectLoop(id), 200);
       return;
     }
     const size = { width: video.videoWidth, height: video.videoHeight };
@@ -220,7 +222,7 @@
     } catch (err) {
       console.error(err);
     }
-    if (running) setTimeout(detectLoop, 120);
+    if (running && id === loopId) setTimeout(() => detectLoop(id), 120);
   }
 
   function drawFaces(faces) {

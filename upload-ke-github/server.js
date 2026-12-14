@@ -124,6 +124,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/catat') {
       if (rateLimited(ip)) return send(res, 429, { error: 'Terlalu banyak permintaan' });
       const body = JSON.parse((await readBody(req)) || '{}');
+      if (!body || typeof body !== 'object') return send(res, 400, { error: 'JSON tidak valid' });
       const list = Array.isArray(body.items) ? body.items : [body];
       if (list.length > MAX_ITEMS_PER_REQUEST) return send(res, 413, { error: 'Terlalu banyak item' });
       const cleaned = list.map(cleanItem).filter(Boolean);
